@@ -6,29 +6,31 @@ from groq import Groq
 
 load_dotenv()
 
+MODEL_NAME = "openai/gpt-oss-120b"
+
 st.set_page_config(page_title="AI Quiz Generator", page_icon="🧠", layout="centered")
 st.title("🧠 AI Quiz Generator")
-st.caption("Powered by Groq free-tier models")
+st.caption(f"Powered by Groq • Model: `{MODEL_NAME}`")
 
-# Sidebar settings
 with st.sidebar:
     st.header("Configuration")
     api_key = os.getenv("GROQ_API_KEY") or st.text_input(
         "Groq API Key",
         type="password",
-        help="Get a free API key at console.groq.com",
+        help="Get an API key at console.groq.com",
     )
-    model = st.selectbox(
-        "Model",
-        options=["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
-        index=0,
-        help="llama-3.1-8b-instant is fast for quick quizzes; llama-3.3-70b-versatile gives deeper questions.",
-    )
+    st.text_input("Model", value=MODEL_NAME, disabled=True)
     num_questions = st.slider("Number of Questions", min_value=2, max_value=10, value=5)
     difficulty = st.select_slider(
         "Difficulty",
         options=["Easy", "Medium", "Hard"],
         value="Medium",
+    )
+    reasoning_effort = st.selectbox(
+        "Reasoning Effort",
+        options=["low", "medium", "high"],
+        index=0,
+        help="Lower effort is faster for straightforward quizzes; higher effort helps on harder multi-step questions.",
     )
 
 topic = st.text_input(
@@ -42,7 +44,13 @@ if "submitted" not in st.session_state:
     st.session_state.submitted = False
 
 
-def generate_quiz(client: Groq, quiz_topic: str, count: int, level: str, model_name: str) -> list[dict]:
+def generate_quiz(
+    client: Groq,
+    quiz_topic: str,
+    count: int,
+    level: str,
+    effort: str,
+) -> list[dict]:
     prompt = f"""
 Create a {count}-question multiple-choice quiz on "{quiz_topic}" at the "{level}" difficulty level.
 Return ONLY valid JSON matching this exact structure:
@@ -61,12 +69,13 @@ Rules:
 - "answer" must match one of the strings in "options" verbatim.
 """
     response = client.chat.completions.create(
-        model=model_name,
+        model=MODEL_NAME,
         messages=[
             {"role": "system", "content": "You are a precise quiz generator that outputs strict JSON."},
             {"role": "user", "content": prompt},
         ],
-        temperature=0.4,
+        temperature=0.6,
+        reasoning_effort=effort,
         response_format={"type": "json_object"},
     )
     content = response.choices[0].message.content
@@ -83,7 +92,13 @@ if st.button("Generate Quiz", type="primary"):
         with st.spinner("Generating your quiz..."):
             try:
                 groq_client = Groq(api_key=api_key)
-                questions = generate_quiz(groq_client, topic.strip(), num_questions, difficulty, model)
+                questions = generate_quiz(
+                    groq_client,
+                    topic.strip(),
+                    num_questions,
+                    difficulty,
+                    reasoning_effort,
+                )
                 if not questions:
                     st.error("No questions were returned. Try another topic or click Generate Quiz again.")
                 else:
@@ -92,7 +107,6 @@ if st.button("Generate Quiz", type="primary"):
             except Exception as exc:
                 st.error(f"Failed to generate quiz: {exc}")
 
-# Render quiz if available
 if st.session_state.quiz_data:
     user_answers = {}
     for idx, item in enumerate(st.session_state.quiz_data):
